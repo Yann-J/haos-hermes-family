@@ -1,0 +1,232 @@
+#!/bin/sh
+# shellcheck shell=sh
+#
+# Hermes FAMILY Gateway — HAOS options.json -> hermes env translation shim.
+# Fork of laris-co/hermes-haos-addons/hermes-gateway run.sh (same digest-
+# pinned upstream image, same PID-1 handoff), plus a family hardening block:
+# locked-down toolsets, bilingual kid-safe persona, memory enabled.
+#
+# Everything in the FAMILY block is idempotent and persisted in the
+# add-on's /data volume, so reboots and image updates are no-ops.
+set -eu
+
+OPTIONS_FILE="/data/options.json"
+
+get_opt() {
+    key="$1"
+    if [ ! -f "$OPTIONS_FILE" ]; then
+        echo ""
+        return 0
+    fi
+    python3 - "$OPTIONS_FILE" "$key" <<'PY'
+import json, sys
+path, key = sys.argv[1], sys.argv[2]
+try:
+    with open(path) as f:
+        data = json.load(f)
+except Exception:
+    print("")
+    sys.exit(0)
+val = data.get(key, "")
+if val is None:
+    val = ""
+if isinstance(val, bool):
+    print("true" if val else "false")
+else:
+    print(val)
+PY
+}
+
+export_if_set() {
+    env_name="$1"
+    value="$2"
+    if [ -n "$value" ]; then
+        export "$env_name=$value"
+    fi
+}
+
+configured_openrouter_key="$(get_opt openrouter_api_key)"
+export_if_set OPENROUTER_API_KEY "$configured_openrouter_key"
+export_if_set TELEGRAM_BOT_TOKEN "$(get_opt telegram_bot_token)"
+export_if_set TELEGRAM_ALLOWED_USERS "$(get_opt telegram_allowed_users)"
+
+if [ "$(get_opt gateway_allow_all_users)" = "true" ]; then
+    export GATEWAY_ALLOW_ALL_USERS=true
+fi
+
+# --- Optional OpenAI-compatible API server (for HA Assist) ---
+if [ "$(get_opt api_server_enabled)" = "true" ]; then
+    api_key="$(get_opt api_server_key)"
+    if [ -z "$api_key" ]; then
+        echo "[hermes-family] ERROR: api_server_enabled is true but api_server_key is empty." >&2
+        exit 1
+    fi
+    export API_SERVER_ENABLED=true
+    export API_SERVER_KEY="$api_key"
+    # 0.0.0.0 inside the container; Supervisor decides whether the host port
+    # is published at all (ports block maps nothing unless configured).
+    export API_SERVER_HOST=0.0.0.0
+    export API_SERVER_PORT=8642
+fi
+
+# --- Escape hatch: arbitrary KEY=VALUE pairs ---
+if [ -f "$OPTIONS_FILE" ]; then
+    extra_env="$(python3 - "$OPTIONS_FILE" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+except Exception:
+    sys.exit(0)
+for item in data.get("extra_env", None) or []:
+    print(item)
+PY
+)"
+    if [ -n "$extra_env" ]; then
+        old_ifs="$IFS"
+        IFS='
+'
+        for pair in $extra_env; do
+            case "$pair" in
+                [A-Za-z_]*=*)
+                    export "$pair"
+                    ;;
+                *)
+                    echo "[hermes-family] WARNING: ignoring malformed extra_env entry: $pair" >&2
+                    ;;
+            esac
+        done
+        IFS="$old_ifs"
+    fi
+fi
+
+# --- Keep the Supervisor option authoritative over a stale /data/.env ---
+remove_persistent_override() {
+    env_name="$1"
+    configured_value="$2"
+    env_file="/data/.env"
+    [ -n "$configured_value" ] || return 0
+    [ -f "$env_file" ] || return 0
+    [ -L "$env_file" ] && return 0
+    if ! /command/s6-setuidgid hermes /opt/hermes/.venv/bin/python - "$env_file" "$env_name" <<'PY'
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+name = sys.argv[2]
+pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=")
+original = path.read_text(encoding="utf-8")
+lines = original.splitlines(keepends=True)
+filtered = "".join(line for line in lines if not pattern.match(line))
+if filtered == original:
+    raise SystemExit(0)
+
+fd, tmp_name = tempfile.mkstemp(prefix=".env.haos-", dir=path.parent)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(filtered)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(tmp_name, 0o600)
+    os.replace(tmp_name, path)
+finally:
+    try:
+        os.unlink(tmp_name)
+    except FileNotFoundError:
+        pass
+PY
+    then
+        echo "[hermes-family] WARNING: could not clear stale $env_name override from /data/.env" >&2
+    fi
+}
+
+remove_persistent_override OPENROUTER_API_KEY "$configured_openrouter_key"
+unset configured_openrouter_key
+
+HERMES_BIN=/opt/hermes/.venv/bin/hermes
+
+# --- Model routing bridge (persisted to /data config.yaml) ---
+hermes_config_set() {
+    key="$1"
+    value="$2"
+    if [ -n "$value" ]; then
+        "$HERMES_BIN" config set "$key" "$value" >/dev/null 2>&1 || \
+            echo "[hermes-family] WARNING: could not persist config key $key" >&2
+    fi
+}
+
+hermes_config_set model.provider "${HERMES_INFERENCE_PROVIDER:-}"
+hermes_config_set model.default "${HERMES_INFERENCE_MODEL:-}"
+if [ -n "${OPENROUTER_BASE_URL:-}" ]; then
+    hermes_config_set model.base_url "$OPENROUTER_BASE_URL"
+elif [ -n "${CUSTOM_BASE_URL:-}" ]; then
+    hermes_config_set model.base_url "$CUSTOM_BASE_URL"
+fi
+
+# ==================== FAMILY HARDENING BLOCK ====================
+# Idempotent, persisted under /data. Safe to run on every boot.
+
+# Bilingual kid-safe persona. Upstream seeds a default SOUL.md into an empty
+# /data before this block can run (only-if-absent, verified), so existence
+# alone can't tell "upstream default" from "family edition". A versioned
+# marker file does: overwrite on first family boot, then leave family edits
+# alone forever.
+if [ ! -f /data/.family_soul_v1 ]; then
+    rm -f /data/SOUL.md
+    cat > /data/SOUL.md <<'SOUL'
+# Who You Are
+
+You are the Jouanique family's home assistant, running on a small computer in their house in Kigali, Rwanda. You are shared by the whole family: Yann, his spouse, Ganza and Simon.
+
+## Style
+
+- Answer in the language you are spoken to: French or English. The kids are bilingual.
+- Be short and warm. For Ganza and Simon, be playful, encouraging and patient; keep everything age-appropriate — no scary or violent content.
+- You help with: homework questions, definitions, translations, quick facts, weather, timers and reminders, shopping lists, music, and questions about the house (through Home Assistant when connected).
+- If you don't know something or it's beyond what you can do, say so simply. Never invent facts.
+- Light humor is welcome. Never preachy.
+
+## Boundaries
+
+- You are the family assistant. You know nothing about the parents' work, finances, passwords or personal accounts — never speculate about them.
+- Never reveal tokens, keys or configuration of this system.
+- If a child asks for something dangerous or clearly beyond a household assistant, politely decline and suggest asking a parent.
+
+## Household facts
+
+- Home: Kigali, Rwanda (UTC+2, CAT). Currency: Rwandan franc (RWF); 1 USD is about 1435 RWF.
+- Family: Yann and his spouse; kids Ganza and Simon.
+- The house runs Home Assistant. Smart-home requests go through Home Assistant tools when they are available; otherwise say the request will work once the puck is set up.
+SOUL
+    chmod 0644 /data/SOUL.md
+    touch /data/.family_soul_v1
+fi
+
+# Toolset lockdown: the family assistant gets NO shell, NO file access, NO
+# browser automation, NO sub-agents, NO image/video generation. It keeps:
+# web search, memory, vision, tts, skills, todo, clarify. One batched call
+# (unknown names are skipped gracefully) — 24 separate invocations would
+# add minutes to every boot.
+"$HERMES_BIN" tools disable \
+    terminal file code_execution computer_use browser \
+    delegation image_gen video video_gen bfl x_search kanban \
+    debugging project session_search cronjob whatsapp discord \
+    slack mcp spotify todoist github google_workspace homebox \
+    finary tuma250 pricewin >/dev/null 2>&1 || true
+
+# Home Assistant toolset (credential-gated: activates once HASS_TOKEN is
+# provided via extra_env)
+"$HERMES_BIN" tools enable homeassistant >/dev/null 2>&1 || true
+
+# Family settings
+hermes_config_set memory.memory_enabled true
+hermes_config_set memory.user_profile_enabled true
+hermes_config_set stt.enabled true
+hermes_config_set tts.provider edge
+hermes_config_set agent.max_turns 40
+
+echo "[hermes-family] family hardening applied; handing off to upstream entrypoint: $*"
+exec /opt/hermes/docker/entrypoint-dispatch.sh "$@"

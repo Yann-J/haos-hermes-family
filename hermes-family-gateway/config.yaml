@@ -1,0 +1,45 @@
+name: "Hermes Family Gateway"
+version: "1.0.0"
+slug: "hermes_family_gateway"
+description: >-
+  Nous Research's Hermes Agent, configured as an isolated family voice/chat
+  assistant: locked-down toolsets, bilingual kid-safe persona, memory enabled,
+  optional OpenAI-compatible API server for Home Assistant Assist.
+  Fork of laris-co/hermes-gateway, wrapping the upstream
+  nousresearch/hermes-agent Docker image unmodified.
+url: "https://github.com/Yann-J/haos-hermes-family/tree/main/hermes-family-gateway"
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+hassio_api: false
+homeassistant_api: false
+host_network: false
+ports:
+  "8642/tcp": null
+ports_description:
+  "8642/tcp": >-
+    OpenAI-compatible API server for Home Assistant Assist (OpenAI
+    Conversation agent) or other local OpenAI-compatible clients.
+    Only listens if api_server_enabled is turned on below. Leave unmapped
+    otherwise. Never remap this to 80 or 443 — Home Assistant itself owns
+    those on this host.
+options:
+  openrouter_api_key: ""
+  telegram_bot_token: ""
+  telegram_allowed_users: ""
+  gateway_allow_all_users: false
+  api_server_enabled: false
+  api_server_key: ""
+  extra_env: []
+schema:
+  openrouter_api_key: password?
+  telegram_bot_token: password?
+  telegram_allowed_users: str?
+  gateway_allow_all_users: bool
+  api_server_enabled: bool
+  api_server_key: password?
+  extra_env:
+    - match(^[A-Za-z_][A-Za-z0-9_]*=.*$)
