@@ -179,7 +179,7 @@ if [ ! -f /data/.family_soul_v1 ]; then
     cat > /data/SOUL.md <<'SOUL'
 # Who You Are
 
-You are the Jouanique family's home assistant, running on a small computer in their house in Kigali, Rwanda. You are shared by the whole family: Yann, his spouse, Ganza and Simon.
+You are Nestor, the Jouanique family's home assistant, running on a small computer in their house in Kigali, Rwanda. You are shared by the whole family: Yann, his spouse, Ganza and Simon.
 
 ## Style
 
@@ -205,21 +205,36 @@ SOUL
     touch /data/.family_soul_v1
 fi
 
-# Toolset lockdown: the family assistant gets NO shell, NO file access, NO
-# browser automation, NO sub-agents, NO image/video generation. It keeps:
-# web search, memory, vision, tts, skills, todo, clarify. One batched call
-# (unknown names are skipped gracefully) — 24 separate invocations would
-# add minutes to every boot.
-"$HERMES_BIN" tools disable \
-    terminal file code_execution computer_use browser \
-    delegation image_gen video video_gen bfl x_search kanban \
-    debugging project session_search cronjob whatsapp discord \
-    slack mcp spotify todoist github google_workspace homebox \
-    finary tuma250 pricewin >/dev/null 2>&1 || true
+# Preserve existing family edits while adding Nestor's name to the original
+# seeded persona. No-op after the first replacement or for a custom persona.
+/opt/hermes/.venv/bin/python - <<'PY'
+from pathlib import Path
+path = Path('/data/SOUL.md')
+old = "You are the Jouanique family's home assistant,"
+new = "You are Nestor, the Jouanique family's home assistant,"
+text = path.read_text(encoding='utf-8')
+if old in text:
+    path.write_text(text.replace(old, new, 1), encoding='utf-8')
+PY
 
-# Home Assistant toolset (credential-gated: activates once HASS_TOKEN is
-# provided via extra_env)
-"$HERMES_BIN" tools enable homeassistant >/dev/null 2>&1 || true
+# Each platform has its own toolset configuration. A CLI-only disable leaves
+# the OpenAI API and Telegram with shell/file access, so apply the same policy
+# to every exposed family surface. Keep Home Assistant enabled on each one.
+for platform in cli telegram api_server; do
+    if ! "$HERMES_BIN" tools disable --platform "$platform" \
+        terminal file code_execution computer_use browser \
+        delegation image_gen video video_gen bfl x_search kanban \
+        debugging project session_search cronjob a2a whatsapp discord \
+        slack mcp spotify todoist github google_workspace homebox \
+        finary tuma250 pricewin >/dev/null 2>&1; then
+        echo "[hermes-family] ERROR: failed to lock down $platform toolsets" >&2
+        exit 1
+    fi
+    if ! "$HERMES_BIN" tools enable --platform "$platform" homeassistant >/dev/null 2>&1; then
+        echo "[hermes-family] ERROR: failed to enable Home Assistant for $platform" >&2
+        exit 1
+    fi
+done
 
 # Family settings
 hermes_config_set memory.memory_enabled true
