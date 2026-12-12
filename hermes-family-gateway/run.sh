@@ -243,5 +243,78 @@ hermes_config_set stt.enabled true
 hermes_config_set tts.provider edge
 hermes_config_set agent.max_turns 40
 
+# --- WhatsApp (Baileys bridge) channel, on a dedicated family number ---
+# Bot mode: only allowlisted senders are answered; unknown DM senders are
+# dropped bridge-side (they never reach the gateway), groups stay off until
+# deliberately enabled later.
+if [ "$(get_opt whatsapp_enabled)" = "true" ]; then
+    export WHATSAPP_ENABLED=true
+    export WHATSAPP_MODE=bot
+    export WHATSAPP_DM_POLICY=allowlist
+    export WHATSAPP_GROUP_POLICY=disabled
+    export_if_set WHATSAPP_ALLOWED_USERS "$(get_opt whatsapp_allowed_users)"
+
+    # First link. The gateway never starts an unpaired bridge (fatal
+    # whatsapp_not_paired preflight), so pairing runs here: a bounded
+    # pair-only bridge whose QR JSON lines land in this add-on's stdout
+    # (`ha apps logs`). Idempotent — skipped once creds.json exists; an
+    # add-on restart retries the link if the window closed unscanned.
+    wa_session_dir="$(/command/s6-setuidgid hermes /opt/hermes/.venv/bin/python - <<'PY' 2>/dev/null || echo /data/platforms/whatsapp/session
+import sys
+try:
+    from hermes_constants import get_hermes_dir
+except Exception:
+    sys.path.insert(0, "/opt/hermes/hermes-agent")
+    from hermes_constants import get_hermes_dir
+print(get_hermes_dir("platforms/whatsapp/session", "whatsapp/session"))
+PY
+)"
+    if [ -n "$wa_session_dir" ] && [ ! -f "$wa_session_dir/creds.json" ]; then
+        wa_pair_window="$(get_opt whatsapp_pair_window_seconds)"
+        case "$wa_pair_window" in ''|*[!0-9]*) wa_pair_window=600 ;; esac
+        (
+            # Resolve the bridge dir exactly like the adapter does (Docker
+            # mirrors the read-only install tree to $HERMES_HOME and
+            # npm-installs there; can take minutes on first run, so this
+            # stays off run.sh's critical path).
+            wa_bridge_dir="$(/command/s6-setuidgid hermes /opt/hermes/.venv/bin/python - <<'PY' 2>/dev/null || echo ''
+import sys
+try:
+    from gateway.platforms.whatsapp_common import resolve_whatsapp_bridge_dir
+except Exception:
+    sys.path.insert(0, "/opt/hermes")
+    from gateway.platforms.whatsapp_common import resolve_whatsapp_bridge_dir
+print(resolve_whatsapp_bridge_dir())
+PY
+)"
+            if [ -z "$wa_bridge_dir" ] || ! command -v node >/dev/null 2>&1; then
+                echo "[hermes-family] WARNING: WhatsApp pairing helper could not resolve the bridge dir or node; pairing skipped." >&2
+                exit 0
+            fi
+            cd "$wa_bridge_dir" || exit 0
+            # The image ships no bridge node_modules (lazy install): the
+            # adapter npm-installs before spawning, so pair-only must too.
+            # Same check the adapter makes: skip when already installed.
+            # HOME=/data: npm needs a writable cache dir when running as hermes.
+            if [ ! -d node_modules ] || [ ! -f node_modules/.hermes-pkg-hash ]; then
+                echo "[hermes-family] Installing WhatsApp bridge dependencies (first run only)..."
+                if ! /command/s6-setuidgid hermes env HOME=/data npm install --silent --no-audit --no-fund; then
+                    echo "[hermes-family] WARNING: npm install failed; WhatsApp pairing skipped." >&2
+                    exit 0
+                fi
+            fi
+            echo "[hermes-family] WhatsApp unpaired: pair-only bridge running for ${wa_pair_window}s — scan the QR from this add-on's logs."
+            pair_rc=0
+            /command/s6-setuidgid hermes env HOME=/data timeout "$wa_pair_window" node bridge.js \
+                --pair-only --pair-json --session "$wa_session_dir" || pair_rc=$?
+            if [ -f "$wa_session_dir/creds.json" ]; then
+                echo "[hermes-family] WhatsApp paired (creds.json written, rc=$pair_rc). Restart the add-on to bring the channel up."
+            else
+                echo "[hermes-family] WhatsApp pairing window closed without a scan (rc=$pair_rc). Restart the add-on to try again."
+            fi
+        ) &
+    fi
+fi
+
 echo "[hermes-family] family hardening applied; handing off to upstream entrypoint: $*"
 exec /opt/hermes/docker/entrypoint-dispatch.sh "$@"

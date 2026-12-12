@@ -27,7 +27,21 @@ Fork of [`laris-co/hermes-haos-addons/hermes-gateway`](https://github.com/laris-
 | `gateway_allow_all_users` | false — keep the allowlist on |
 | `api_server_enabled` | true = OpenAI-compatible API server on :8642 (for HA Assist) |
 | `api_server_key` | Bearer for that API server (generate with `openssl rand -hex 24`) |
+| `whatsapp_enabled` | true = WhatsApp bot channel on a **dedicated family number** (bot mode; unknown DM senders are dropped bridge-side, groups off) |
+| `whatsapp_allowed_users` | Comma-separated phone numbers (digits only) who may DM the bot, e.g. `250780403596` |
+| `whatsapp_pair_window_seconds` | Pairing window for the first QR link (default 600, max 7200). While enabled-but-unpaired, each add-on start runs a bounded pair-only bridge; the QR JSON lines are visible via `ha apps logs` |
 | `extra_env` | KEY=VALUE pairs (model routing, HASS_TOKEN, HASS_URL, …) |
+
+### WhatsApp first link
+
+The gateway never starts an unpaired bridge, so pairing is bootstrapped from
+`run.sh`: when enabled and unpaired, a bounded `bridge.js --pair-only --pair-json`
+run starts alongside the gateway and its QR lines land in the add-on logs.
+Scan from the phone that owns the dedicated family number
+(Settings → Linked devices → Link a device). After a successful scan the
+add-on logs `WhatsApp paired (creds.json written...)`; restart the add-on once
+to bring the channel up. Later re-pairs (dead session): move
+`/data/platforms/whatsapp/session` aside and restart.
 
 Recommended `extra_env`:
 

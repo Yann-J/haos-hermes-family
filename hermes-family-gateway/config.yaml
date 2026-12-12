@@ -1,12 +1,12 @@
 name: "Hermes Family Gateway"
-version: "1.0.1"
+version: "1.0.2"
 slug: "hermes_family_gateway"
 description: >-
   Nous Research's Hermes Agent, configured as an isolated family voice/chat
   assistant: locked-down toolsets, bilingual kid-safe persona, memory enabled,
-  optional OpenAI-compatible API server for Home Assistant Assist.
-  Fork of laris-co/hermes-gateway, wrapping the upstream
-  nousresearch/hermes-agent Docker image unmodified.
+  optional OpenAI-compatible API server for Home Assistant Assist, optional
+  WhatsApp bot on a dedicated family number. Fork of laris-co/hermes-gateway,
+  wrapping the upstream nousresearch/hermes-agent Docker image unmodified.
 url: "https://github.com/Yann-J/haos-hermes-family/tree/main/hermes-family-gateway"
 arch:
   - amd64
@@ -33,6 +33,9 @@ options:
   gateway_allow_all_users: false
   api_server_enabled: false
   api_server_key: ""
+  whatsapp_enabled: false
+  whatsapp_allowed_users: ""
+  whatsapp_pair_window_seconds: 600
   extra_env: []
 schema:
   openrouter_api_key: password?
@@ -41,5 +44,8 @@ schema:
   gateway_allow_all_users: bool
   api_server_enabled: bool
   api_server_key: password?
+  whatsapp_enabled: bool
+  whatsapp_allowed_users: str?
+  whatsapp_pair_window_seconds: int(60,7200)?
   extra_env:
     - match(^[A-Za-z_][A-Za-z0-9_]*=.*$)
