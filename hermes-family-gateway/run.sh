@@ -265,6 +265,15 @@ if [ "$(get_opt whatsapp_enabled)" = "true" ]; then
     fi
     export_if_set WHATSAPP_MENTION_PATTERNS "$(get_opt whatsapp_mention_patterns)"
 
+    # The pinned image's adapter gates groups against the config.yaml
+    # platform block (platforms.whatsapp.group_allow_from) — the env var
+    # only gates bridge-side intake. Write the same allowlist to config
+    # so both layers agree. (hermes_config_set skips empty values, so
+    # emptying the option later keeps the last allowlist in config.)
+    if [ -n "$(get_opt whatsapp_group_allowed_users)" ]; then
+        hermes_config_set platforms.whatsapp.group_allow_from "$(get_opt whatsapp_group_allowed_users)"
+    fi
+
     # First link. The gateway never starts an unpaired bridge (fatal
     # whatsapp_not_paired preflight), so pairing runs here: a bounded
     # pair-only bridge whose QR JSON lines land in this add-on's stdout
