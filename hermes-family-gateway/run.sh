@@ -265,13 +265,6 @@ if [ "$(get_opt whatsapp_enabled)" = "true" ]; then
     fi
     export_if_set WHATSAPP_MENTION_PATTERNS "$(get_opt whatsapp_mention_patterns)"
 
-    # Mirror the gateway-managed bridge's log file into this add-on's stdout
-    # (`ha apps logs`): upstream keeps bridge.log inside the session tree,
-    # invisible from HAOS. Its QR payloads, group-policy rejections (group
-    # JID discovery) and reconnect chatter belong in the operator window.
-    # -F, not -f: the file only appears once the gateway spawns the bridge.
-    ( exec tail -n +1 -F "${wa_session_dir%/*}/bridge.log" 2>/dev/null ) &
-
     # First link. The gateway never starts an unpaired bridge (fatal
     # whatsapp_not_paired preflight), so pairing runs here: a bounded
     # pair-only bridge whose QR JSON lines land in this add-on's stdout
@@ -287,6 +280,12 @@ except Exception:
 print(get_hermes_dir("platforms/whatsapp/session", "whatsapp/session"))
 PY
 )"
+    # Mirror the gateway-managed bridge's log file into this add-on's stdout
+    # (`ha apps logs`): upstream keeps bridge.log inside the session tree,
+    # invisible from HAOS. Its QR payloads, group-policy rejections (group
+    # JID discovery) and reconnect chatter belong in the operator window.
+    # -F, not -f: the file only appears once the gateway spawns the bridge.
+    ( exec tail -n +1 -F "${wa_session_dir%/*}/bridge.log" 2>/dev/null ) &
     if [ -n "$wa_session_dir" ] && [ ! -f "$wa_session_dir/creds.json" ]; then
         wa_pair_window="$(get_opt whatsapp_pair_window_seconds)"
         case "$wa_pair_window" in ''|*[!0-9]*) wa_pair_window=600 ;; esac
