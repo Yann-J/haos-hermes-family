@@ -243,6 +243,24 @@ hermes_config_set stt.enabled true
 hermes_config_set tts.provider edge
 hermes_config_set agent.max_turns 40
 
+# Quiet WhatsApp status chatter (tool progress bubbles, interim
+# commentary, long-running heartbeats): final answers only. Written as
+# YAML because `hermes config set` coerces the string "off" to boolean
+# false, which the tool_progress resolver treats as unset ("all").
+/opt/hermes/.venv/bin/python - <<'PY'
+from pathlib import Path
+import yaml
+path = Path('/data/config.yaml')
+cfg = yaml.safe_load(path.read_text()) if path.exists() else None
+if not isinstance(cfg, dict):
+    cfg = {}
+wa = cfg.setdefault('display', {}).setdefault('platforms', {}).setdefault('whatsapp', {})
+wa['tool_progress'] = 'off'
+wa['interim_assistant_messages'] = False
+wa['long_running_notifications'] = False
+path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
+PY
+
 # --- WhatsApp (Baileys bridge) channel, on a dedicated family number ---
 # Bot mode: only allowlisted senders are answered; unknown DM senders are
 # dropped bridge-side (they never reach the gateway), groups stay off until
