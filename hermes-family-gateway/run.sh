@@ -245,8 +245,11 @@ PY
 
 # Each platform has its own toolset configuration. A CLI-only disable leaves
 # the OpenAI API and Telegram with shell/file access, so apply the same policy
-# to every exposed family surface. Keep Home Assistant enabled on each one.
-for platform in cli telegram api_server; do
+# to every exposed family surface — INCLUDING WhatsApp once its channel is
+# enabled (it was missing from this list until 2026-12-12, leaving the bot's
+# WhatsApp surface with unsandboxed terminal/code_execution). Keep Home
+# Assistant enabled on each one.
+for platform in cli telegram api_server whatsapp; do
     if ! "$HERMES_BIN" tools disable --platform "$platform" \
         terminal file code_execution computer_use browser \
         delegation image_gen video video_gen bfl x_search kanban \
