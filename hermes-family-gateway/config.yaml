@@ -1,5 +1,5 @@
 name: "Hermes Family Gateway"
-version: "1.0.2"
+version: "1.0.3"
 slug: "hermes_family_gateway"
 description: >-
   Nous Research's Hermes Agent, configured as an isolated family voice/chat
@@ -36,6 +36,10 @@ options:
   whatsapp_enabled: false
   whatsapp_allowed_users: ""
   whatsapp_pair_window_seconds: 600
+  whatsapp_group_policy: "disabled"
+  whatsapp_group_allowed_users: ""
+  whatsapp_require_mention: true
+  whatsapp_mention_patterns: "nestor"
   extra_env: []
 schema:
   openrouter_api_key: password?
@@ -47,5 +51,9 @@ schema:
   whatsapp_enabled: bool
   whatsapp_allowed_users: str?
   whatsapp_pair_window_seconds: int(60,7200)?
+  whatsapp_group_policy: list(allowlist|open|disabled)?
+  whatsapp_group_allowed_users: str?
+  whatsapp_require_mention: bool
+  whatsapp_mention_patterns: str?
   extra_env:
     - match(^[A-Za-z_][A-Za-z0-9_]*=.*$)

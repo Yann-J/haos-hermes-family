@@ -30,6 +30,10 @@ Fork of [`laris-co/hermes-haos-addons/hermes-gateway`](https://github.com/laris-
 | `whatsapp_enabled` | true = WhatsApp bot channel on a **dedicated family number** (bot mode; unknown DM senders are dropped bridge-side, groups off) |
 | `whatsapp_allowed_users` | Comma-separated phone numbers (digits only) who may DM the bot, e.g. `250780403596` |
 | `whatsapp_pair_window_seconds` | Pairing window for the first QR link (default 600, max 7200). While enabled-but-unpaired, each add-on start runs a bounded pair-only bridge; the QR JSON lines are visible via `ha apps logs` |
+| `whatsapp_group_policy` | `disabled` (default) / `allowlist` / `open` — group intake gate |
+| `whatsapp_group_allowed_users` | Comma-separated group JIDs (digits before `@g.us`) the bot participates in. Discover a group's JID from the add-on logs: any group message rejected while un-listed logs `group_policy_rejected` with the full chat id |
+| `whatsapp_require_mention` | true (default) — in groups, only reply to @mentions, replies to the bot, `/` commands, or `whatsapp_mention_patterns` matches. DMs are unaffected |
+| `whatsapp_mention_patterns` | Regex patterns (case-insensitive) that count as a mention, default `nestor` |
 | `extra_env` | KEY=VALUE pairs (model routing, HASS_TOKEN, HASS_URL, …) |
 
 ### WhatsApp first link

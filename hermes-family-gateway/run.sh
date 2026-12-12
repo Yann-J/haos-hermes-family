@@ -251,8 +251,19 @@ if [ "$(get_opt whatsapp_enabled)" = "true" ]; then
     export WHATSAPP_ENABLED=true
     export WHATSAPP_MODE=bot
     export WHATSAPP_DM_POLICY=allowlist
-    export WHATSAPP_GROUP_POLICY=disabled
     export_if_set WHATSAPP_ALLOWED_USERS "$(get_opt whatsapp_allowed_users)"
+
+    # Groups: allowlist by group JID (the digits before @g.us), and only
+    # speak when mentioned — @mention, a reply to the bot, a "/" command,
+    # or text matching whatsapp_mention_patterns (default "nestor").
+    wa_group_policy="$(get_opt whatsapp_group_policy)"
+    [ -n "$wa_group_policy" ] || wa_group_policy="disabled"
+    export WHATSAPP_GROUP_POLICY="$wa_group_policy"
+    export_if_set WHATSAPP_GROUP_ALLOWED_USERS "$(get_opt whatsapp_group_allowed_users)"
+    if [ "$(get_opt whatsapp_require_mention)" != "false" ]; then
+        export WHATSAPP_REQUIRE_MENTION=true
+    fi
+    export_if_set WHATSAPP_MENTION_PATTERNS "$(get_opt whatsapp_mention_patterns)"
 
     # First link. The gateway never starts an unpaired bridge (fatal
     # whatsapp_not_paired preflight), so pairing runs here: a bounded
